@@ -17,42 +17,47 @@ const features = [
   },
   {
     title: "Move faster",
-    description: "Turn scattered tasks into a focused plan that feels effortless.",
+    description:
+      "Turn scattered tasks into a focused plan that feels effortless.",
   },
 ];
 
 export default function Home() {
   useEffect(() => {
-    toast.info("We use cookies to improve your experience. Continue if you accept.", {
-      position: "bottom-left",
-      autoClose: 5000,
-      hideProgressBar: true,
-      closeOnClick: true,
-      pauseOnHover: true,
-      draggable: true,
-      theme: "dark",
-    });
+    toast.info(
+      "We use cookies to improve your experience. Continue if you accept.",
+      {
+        position: "bottom-left",
+        autoClose: 5000,
+        hideProgressBar: true,
+        closeOnClick: true,
+        pauseOnHover: true,
+        draggable: true,
+        theme: "dark",
+      },
+    );
   }, []);
 
   return (
     <main className="min-h-screen bg-[#121212] text-slate-50">
-      <BackgroundPattern/> 
+      <BackgroundPattern />
       <section className="mx-auto flex max-w-7xl flex-col gap-8 px-6 py-6 lg:flex-row lg:items-center lg:justify-between lg:px-10 lg:py-10">
         <div className="max-w-2xl">
           <div className="mb-8 inline-flex items-center rounded-full border border-amber-400/30 bg-amber-400/10 px-3 py-1.5 text-sm font-medium text-amber-200">
             ✨ Your next opportunity starts here
           </div>
           <h1 className="text-3xl font-black leading-tight sm:text-5xl lg:text-6xl">
-  <p className="inline text-yellow-400 font-black tracking-[0.15em] uppercase font-geist text-2xl sm:text-4xl lg:text-5xl drop-shadow-[0_0_20px_rgba(250,204,21,0.8)] drop-shadow-[0_0_40px_rgba(250,204,21,0.4)]">
-    NextCall
-  </p>
-  <span className="ml-2 text-gray-200 font-normal">
-    helps you land your next role with calm confidence.
-  </span>
-</h1>
+            <p className="inline text-yellow-400 font-black tracking-[0.15em] uppercase font-geist text-2xl sm:text-4xl lg:text-5xl drop-shadow-[0_0_20px_rgba(250,204,21,0.8)] drop-shadow-[0_0_40px_rgba(250,204,21,0.4)]">
+              NextCall
+            </p>
+            <span className="ml-2 text-gray-200 font-normal">
+              helps you land your next role with calm confidence.
+            </span>
+          </h1>
 
           <p className="mt-4 text-base leading-7 text-slate-300 sm:text-lg">
-            Organize applications, interviews, follow-ups, and notes in one simple workspace built for focused job seekers.
+            Organize applications, interviews, follow-ups, and notes in one
+            simple workspace built for focused job seekers.
           </p>
 
           <div className="mt-6 flex flex-wrap gap-3">
@@ -90,8 +95,12 @@ export default function Home() {
           <div className="rounded-2xl border border-slate-800/40 bg-[#17181b] p-5">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-sm font-medium text-slate-400">Application board</p>
-                <p className="text-lg font-semibold text-white">Your search, simplified</p>
+                <p className="text-sm font-medium text-slate-400">
+                  Application board
+                </p>
+                <p className="text-lg font-semibold text-white">
+                  Your search, simplified
+                </p>
               </div>
               <span className="rounded-full bg-emerald-500/15 px-3 py-1 text-sm font-medium text-emerald-300">
                 Live
@@ -104,7 +113,10 @@ export default function Home() {
                 ["Interview", "Frontend Engineer", "Tomorrow"],
                 ["Offer", "Growth Lead", "Next week"],
               ].map(([status, role, date]) => (
-                <div key={role} className="flex items-center justify-between rounded-2xl border border-slate-800/40 bg-[#1b1f27] px-4 py-3">
+                <div
+                  key={role}
+                  className="flex items-center justify-between rounded-2xl border border-slate-800/40 bg-[#1b1f27] px-4 py-3"
+                >
                   <div>
                     <p className="font-medium text-white">{role}</p>
                     <p className="text-sm text-slate-400">{status}</p>
