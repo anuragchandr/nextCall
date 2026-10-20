@@ -1,17 +1,23 @@
 import mongoose from "mongoose";
 
+const MONGO_URL = process.env.MONGO_URL;
+
+if (!MONGO_URL) {
+  throw new Error("Please define MONGO_URL in your environment variables");
+}
+
 export async function connect() {
-  try {
-    if (mongoose.connection.readyState === 1) {
-      return;
-    }
-
-    await mongoose.connect(process.env.MONGO_URL!);
-
-    console.log("MongoDB connected successfully");
-  } catch (error) {
-    console.error("MongoDB connection failed:");
-    console.error(error);
-    throw error;
+  if (mongoose.connection.readyState === 1) {
+    return;
   }
+
+  const mongoUrl = MONGO_URL;
+
+  if (!mongoUrl) {
+    throw new Error("Please define MONGO_URL in your environment variables");
+  }
+
+  await mongoose.connect(mongoUrl);
+
+  console.log("MongoDB connected successfully");
 }
