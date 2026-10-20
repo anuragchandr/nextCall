@@ -574,7 +574,11 @@ export default function DashboardClient() {
   const [showAllApplications, setShowAllApplications] = useState(false);
   const [openDeleteMenuId, setOpenDeleteMenuId] = useState<string | null>(null);
   const [deletingApplicationId, setDeletingApplicationId] = useState<string | null>(null);
-  
+  const [editingApplication, setEditingApplication] =
+  useState<Application | null>(null);
+
+const [savingApplication, setSavingApplication] = useState(false);
+
   const handleAddApplication = async (
     input: NewApplicationInput,
   ): Promise<{ id: string }> => {
@@ -675,6 +679,80 @@ export default function DashboardClient() {
     toast.error(message);
   } finally {
     setDeletingApplicationId(null);
+  }
+};
+
+const handleSaveApplication = async (
+  event: React.FormEvent<HTMLFormElement>,
+) => {
+  event.preventDefault();
+
+  if (!editingApplication) return;
+
+  const token = localStorage.getItem("accessToken");
+
+  if (!token) {
+    toast.error("Your session has expired. Please log in again.");
+    return;
+  }
+
+  const formData = new FormData(event.currentTarget);
+
+  const payload = {
+    company: String(formData.get("company") ?? "").trim(),
+    role: String(formData.get("role") ?? "").trim(),
+    status: String(formData.get("status") ?? ""),
+    applicationDate: String(formData.get("applicationDate") ?? ""),
+    jobDescriptionText: String(
+      formData.get("jobDescriptionText") ?? "",
+    ).trim(),
+  };
+
+  if (!payload.company || !payload.role || !payload.applicationDate) {
+    toast.error("Please fill in all required fields.");
+    return;
+  }
+
+  setSavingApplication(true);
+
+  try {
+    await axios.patch(
+      `/api/jobs/${editingApplication.id}`,
+      payload,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      },
+    );
+
+    // Reload applications so the dashboard uses the latest server data.
+    const response = await axios.get("/api/jobs", {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+
+    // Keep your existing application-mapping logic consistent with
+    // the format returned by GET /api/jobs.
+    const updatedApplications = response.data.applications;
+
+    if (Array.isArray(updatedApplications)) {
+      setApplications(updatedApplications);
+    }
+
+    setEditingApplication(null);
+    toast.success("Application updated successfully.");
+  } catch (error: unknown) {
+    console.error("Failed to update application:", error);
+
+    const message = axios.isAxiosError(error)
+      ? error.response?.data?.message || "Failed to update application."
+      : "An unexpected error occurred.";
+
+    toast.error(message);
+  } finally {
+    setSavingApplication(false);
   }
 };
 
@@ -1203,6 +1281,7 @@ export default function DashboardClient() {
                         </td>
                         <td className="px-5 py-3.5">
   <div className="relative flex justify-end">
+    
     <button
       type="button"
       aria-label={`More options for ${application.company}`}
@@ -1220,6 +1299,17 @@ export default function DashboardClient() {
 
     {openDeleteMenuId === application.id && (
       <div className="absolute right-0 top-9 z-30 w-48 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg">
+        <button
+  type="button"
+  onClick={() => {
+    setEditingApplication(application);
+    setOpenDeleteMenuId(null);
+  }}
+  className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm font-medium text-slate-700 transition hover:bg-slate-100"
+>
+  <FileText size={15} />
+  Edit application
+</button>
         <button
           type="button"
           disabled={deletingApplicationId === application.id}
