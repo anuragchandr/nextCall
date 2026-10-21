@@ -2,8 +2,6 @@ import { GoogleGenAI } from "@google/genai";
 
 const apiKey = process.env.GEMINI_API_KEY;
 
-// const apiKey = "AQ.Ab8RN6JP1P8f-HkzEsRFYgbmOVGMReoF29ESu6hTDY5u-iG4WQ";
-
 if (!apiKey) {
   throw new Error("GEMINI_API_KEY is not configured");
 }
