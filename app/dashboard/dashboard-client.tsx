@@ -1,5 +1,5 @@
 "use client";
-import React, { useEffect, useState, type FormEvent } from "react";
+import React, { useEffect, useState } from "react";
 import axios from "axios";
 import { toast, ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
@@ -43,6 +43,8 @@ type Application = {
   status: JobStatus;
   date: string;
   applicationDateISO: string;
+  interviewDateISO?: string | null;
+  followUpDateISO?: string | null;
   type: string;
   jobDescriptionText?: string;
   hasResume?: boolean;
@@ -54,6 +56,17 @@ type NewApplicationInput = {
   role: string;
   status: Application["status"];
   jobDescriptionText: string;
+  applicationDate?: string;
+  interviewDate?: string | null;
+  followUpDate?: string | null;
+  jobType?: string;
+};
+
+type UserProfile = {
+  id: string;
+  fullName: string;
+  email: string;
+  isPro?: boolean;
 };
 
 type AddApplicationModalProps = {
@@ -73,43 +86,160 @@ const secondaryNavigation = [
   { label: "Settings", icon: Settings2 },
 ];
 
-const weeklyActivity = [
-  { month: "May", applied: 4, interviews: 1 },
-  { month: "Jun", applied: 6, interviews: 1 },
-  { month: "Jul", applied: 5, interviews: 1 },
-  { month: "Aug", applied: 9, interviews: 2 },
-  { month: "Sep", applied: 8, interviews: 1 },
-  { month: "Oct", applied: 10, interviews: 2 },
-];
+type MonthlyActivity = {
+  month: string;
+  year: number;
+  applied: number;
+  interviews: number;
+};
 
-const events = [
-  {
-    day: "20",
-    month: "OCT",
-    title: "Technical interview",
-    company: "Razorpay · Software Engineer Intern",
-    time: "10:30 AM",
-    tone: "border-violet-200 bg-violet-50 text-violet-700",
-  },
-  {
-    day: "22",
-    month: "OCT",
-    title: "Application deadline",
-    company: "Google · STEP Internship",
-    time: "11:59 PM",
-    tone: "border-amber-200 bg-amber-50 text-amber-700",
-  },
-  {
-    day: "24",
-    month: "OCT",
-    title: "Follow up with recruiter",
-    company: "Microsoft · Explore Intern",
-    time: "2:00 PM",
-    tone: "border-emerald-200 bg-emerald-50 text-emerald-700",
-  },
-];
+function getMonthlyActivity(
+  applications: Application[],
+): MonthlyActivity[] {
+  const now = new Date();
 
+  return Array.from({ length: 6 }, (_, index) => {
+    const date = new Date(
+      now.getFullYear(),
+      now.getMonth() - (5 - index),
+      1,
+    );
 
+    const year = date.getFullYear();
+    const monthIndex = date.getMonth();
+
+    const monthlyApplications = applications.filter((application) => {
+      if (!application.applicationDateISO) {
+        return false;
+      }
+
+      const applicationDate = new Date(application.applicationDateISO);
+
+      if (Number.isNaN(applicationDate.getTime())) {
+        return false;
+      }
+
+      return (
+        applicationDate.getFullYear() === year &&
+        applicationDate.getMonth() === monthIndex
+      );
+    });
+
+    return {
+      month: date.toLocaleDateString("en-IN", { month: "short" }),
+      year,
+      applied: monthlyApplications.length,
+      interviews: monthlyApplications.filter(
+        (application) => application.status === "Interview",
+      ).length,
+    };
+  });
+}
+
+function getDateInputValue(value?: string | null) {
+  if (!value) {
+    return "";
+  }
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return "";
+  }
+
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+
+  return `${year}-${month}-${day}`;
+}
+
+function getDisplayDate(value?: string | null) {
+  if (!value) {
+    return "Not set";
+  }
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return "Not set";
+  }
+
+  return date.toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+function mapApiApplication(application: {
+  _id: string;
+  company: string;
+  role: string;
+  status: JobStatus;
+  applicationDate?: string | null;
+  interviewDate?: string | null;
+  followUpDate?: string | null;
+  jobType?: string | null;
+  jobDescriptionText?: string;
+}): Application {
+  const applicationDate = application.applicationDate
+    ? new Date(application.applicationDate)
+    : null;
+
+  const applicationDateISO =
+    applicationDate && !Number.isNaN(applicationDate.getTime())
+      ? applicationDate.toISOString()
+      : "";
+
+  return {
+    id: application._id,
+    company: application.company,
+    role: application.role,
+    initials: application.company.slice(0, 1).toUpperCase(),
+    color: "bg-violet-100 text-violet-700",
+    status: application.status,
+    date: getDisplayDate(application.applicationDate),
+    applicationDateISO,
+    interviewDateISO: getDateInputValue(application.interviewDate),
+    followUpDateISO: getDateInputValue(application.followUpDate),
+    type: application.jobType || "Other",
+    jobDescriptionText: application.jobDescriptionText,
+  };
+}
+
+function getPipelineGradient(
+  counts: Record<JobStatus, number>,
+): string {
+  const total = Object.values(counts).reduce(
+    (sum, count) => sum + count,
+    0,
+  );
+
+  if (total === 0) {
+    return "conic-gradient(#e2e8f0 0deg 360deg)";
+  }
+
+  const segments: Array<[string, number]> = [
+    ["#8b5cf6", counts.Applied],
+    ["#38bdf8", counts.Interview],
+    ["#34d399", counts.Offer],
+    ["#fb7185", counts.Rejected],
+  ];
+
+  let currentAngle = 0;
+
+  const gradientSegments = segments.map(([color, count]) => {
+    const nextAngle = currentAngle + (count / total) * 360;
+    const segment = `${color} ${currentAngle}deg ${nextAngle}deg`;
+
+    currentAngle = nextAngle;
+
+    return segment;
+  });
+
+  return `conic-gradient(${gradientSegments.join(", ")})`;
+}
 
 function StatusBadge({ status }: { status: JobStatus }) {
   const styles: Record<JobStatus, string> = {
@@ -128,7 +258,15 @@ function StatusBadge({ status }: { status: JobStatus }) {
   );
 }
 
-function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
+function Sidebar({
+  open,
+  onClose,
+  profile,
+}: {
+  open: boolean;
+  onClose: () => void;
+  profile: UserProfile | null;
+}) {
   return (
     <>
       {open && (
@@ -240,14 +378,14 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
           </div>
           <div className="mt-4 flex items-center gap-3 border-t border-slate-200 pt-4">
             <div className="flex h-9 w-9 items-center justify-center rounded-full bg-violet-100 text-xs font-bold text-violet-700">
-              AC
+              {profile ? getInitials(profile.fullName) : "U"}
             </div>
             <div className="min-w-0 flex-1">
               <p className="truncate text-xs font-semibold text-slate-900">
-                Anurag Chandra
+                {profile?.fullName || "User"}
               </p>
               <p className="mt-0.5 truncate text-[11px] text-slate-500">
-                Student account
+                {profile?.isPro ? "Pro account" : "Student account"}
               </p>
             </div>
             <button
@@ -271,6 +409,12 @@ function AddApplicationModal({
   const [role, setRole] = React.useState("");
   const [status, setStatus] =
     React.useState<Application["status"]>("Applied");
+  const [jobType, setJobType] = React.useState("Full-time");
+  const [applicationDate, setApplicationDate] = React.useState(
+    new Date().toISOString().slice(0, 10),
+  );
+  const [interviewDate, setInterviewDate] = React.useState("");
+  const [followUpDate, setFollowUpDate] = React.useState("");
 
   const [jobDescriptionText, setJobDescriptionText] = React.useState("");
   const [jobDescriptionFile, setJobDescriptionFile] =
@@ -294,6 +438,11 @@ async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     return;
   }
 
+  if (!applicationDate) {
+    setSubmitError("Please select the application date.");
+    return;
+  }
+
   if (!resumeFile) {
     setSubmitError("Please upload your resume PDF.");
     return;
@@ -308,6 +457,10 @@ async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
       role: cleanRole,
       status,
       jobDescriptionText: cleanJdText,
+      applicationDate,
+      interviewDate: interviewDate || null,
+      followUpDate: followUpDate || null,
+      jobType,
     });
 
     // Step 2: Upload the resume and optional JD.
@@ -434,21 +587,79 @@ async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
             </label>
           </div>
 
-          <label className="block">
-            <span className="mb-1.5 block text-xs font-semibold text-slate-700">
-              Application status
-            </span>
-            <select
-              value={status}
-              onChange={(event) => setStatus(event.target.value as JobStatus)}
-              className={`${inputClass} bg-white`}
-            >
-              <option>Applied</option>
-              <option>Interview</option>
-              <option>Offer</option>
-              <option>Rejected</option>
-            </select>
-          </label>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-semibold text-slate-700">
+                Application status
+              </span>
+              <select
+                value={status}
+                onChange={(event) => setStatus(event.target.value as JobStatus)}
+                className={`${inputClass} bg-white`}
+              >
+                <option>Applied</option>
+                <option>Interview</option>
+                <option>Offer</option>
+                <option>Rejected</option>
+              </select>
+            </label>
+
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-semibold text-slate-700">
+                Job type
+              </span>
+              <select
+                value={jobType}
+                onChange={(event) => setJobType(event.target.value)}
+                className={`${inputClass} bg-white`}
+              >
+                <option value="Full-time">Full-time</option>
+                <option value="Part-time">Part-time</option>
+                <option value="Internship">Internship</option>
+                <option value="Contract">Contract</option>
+                <option value="Other">Other</option>
+              </select>
+            </label>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-3">
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-semibold text-slate-700">
+                Applied date *
+              </span>
+              <input
+                type="date"
+                value={applicationDate}
+                onChange={(event) => setApplicationDate(event.target.value)}
+                required
+                className={inputClass}
+              />
+            </label>
+
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-semibold text-slate-700">
+                Interview date
+              </span>
+              <input
+                type="date"
+                value={interviewDate}
+                onChange={(event) => setInterviewDate(event.target.value)}
+                className={inputClass}
+              />
+            </label>
+
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-semibold text-slate-700">
+                Follow-up date
+              </span>
+              <input
+                type="date"
+                value={followUpDate}
+                onChange={(event) => setFollowUpDate(event.target.value)}
+                className={inputClass}
+              />
+            </label>
+          </div>
 
           <div className="border-t border-slate-100 pt-4">
             <h3 className="text-sm font-bold text-slate-900">
@@ -564,6 +775,17 @@ async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
   );
 }
 
+
+
+function getInitials(name: string) {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? "")
+    .join("") || "U";
+}
+
 export default function DashboardClient() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
@@ -576,6 +798,7 @@ export default function DashboardClient() {
   const [deletingApplicationId, setDeletingApplicationId] = useState<string | null>(null);
   const [editingApplication, setEditingApplication] =
   useState<Application | null>(null);
+  const [profile, setProfile] = useState<UserProfile | null>(null);
 
 const [savingApplication, setSavingApplication] = useState(false);
 
@@ -604,14 +827,14 @@ const [savingApplication, setSavingApplication] = useState(false);
         initials: saved.company.slice(0, 1).toUpperCase(),
         color: "bg-violet-100 text-violet-700",
         status: saved.status,
-        date: new Date(saved.applicationDate).toLocaleDateString("en-IN", {
-          day: "2-digit",
-          month: "short",
-          year: "numeric",
-        }),
-        type: "Full-time",
+        date: getDisplayDate(saved.applicationDate),
+        type: saved.jobType || "Other",
         jobDescriptionText: saved.jobDescriptionText,
-        applicationDateISO: new Date(saved.applicationDate).toISOString(),
+        applicationDateISO: getDateInputValue(saved.applicationDate)
+          ? new Date(saved.applicationDate).toISOString()
+          : "",
+        interviewDateISO: getDateInputValue(saved.interviewDate),
+        followUpDateISO: getDateInputValue(saved.followUpDate),
       };
 
       setApplications((current) => [newApplication, ...current]);
@@ -703,6 +926,9 @@ const handleSaveApplication = async (
     role: String(formData.get("role") ?? "").trim(),
     status: String(formData.get("status") ?? ""),
     applicationDate: String(formData.get("applicationDate") ?? ""),
+    interviewDate: String(formData.get("interviewDate") ?? ""),
+    followUpDate: String(formData.get("followUpDate") ?? ""),
+    jobType: String(formData.get("jobType") ?? "Other"),
     jobDescriptionText: String(
       formData.get("jobDescriptionText") ?? "",
     ).trim(),
@@ -733,12 +959,10 @@ const handleSaveApplication = async (
       },
     });
 
-    // Keep your existing application-mapping logic consistent with
-    // the format returned by GET /api/jobs.
     const updatedApplications = response.data.applications;
 
     if (Array.isArray(updatedApplications)) {
-      setApplications(updatedApplications);
+      setApplications(updatedApplications.map(mapApiApplication));
     }
 
     setEditingApplication(null);
@@ -769,6 +993,15 @@ const handleSaveApplication = async (
     } as Record<JobStatus, number>,
   );
 
+  const monthlyActivity = getMonthlyActivity(applications);
+
+const maxMonthlyActivity = Math.max(
+  1,
+  ...monthlyActivity.map((month) =>
+    Math.max(month.applied, month.interviews),
+  ),
+);
+
   const visibleApplications = applications.filter((application) =>
     `${application.company} ${application.role} ${application.status}`
       .toLowerCase()
@@ -789,6 +1022,26 @@ const handleSaveApplication = async (
       : Math.round((statusCounts.Interview / applications.length) * 100);
 
   useEffect(() => {
+    async function fetchProfile() {
+      const token = localStorage.getItem("accessToken");
+
+      if (!token) {
+        return;
+      }
+
+      try {
+        const response = await axios.get("/api/auth/me", {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        });
+
+        setProfile(response.data.user ?? null);
+      } catch (error) {
+        console.error("Failed to load profile:", error);
+      }
+    }
+
     async function fetchApplications() {
       try {
         setApplicationsError("");
@@ -806,34 +1059,9 @@ const handleSaveApplication = async (
           },
         });
 
-        const savedApplications: Application[] = response.data.applications.map(
-          (application: {
-            _id: string;
-            company: string;
-            role: string;
-            status: JobStatus;
-            applicationDate: string;
-            jobDescriptionText?: string;
-          }) => ({
-            id: application._id,
-            company: application.company,
-            role: application.role,
-            initials: application.company.slice(0, 1).toUpperCase(),
-            color: "bg-violet-100 text-violet-700",
-            status: application.status,
-            date: new Date(application.applicationDate).toLocaleDateString(
-              "en-IN",
-              {
-                day: "2-digit",
-                month: "short",
-                year: "numeric",
-              },
-            ),
-            type: "Full-time",
-            jobDescriptionText: application.jobDescriptionText,
-            applicationDateISO: new Date(application.applicationDate).toISOString(),
-          }),
-        );
+        const savedApplications = Array.isArray(response.data.applications)
+          ? response.data.applications.map(mapApiApplication)
+          : [];
 
         setApplications(savedApplications);
       } catch (error) {
@@ -851,11 +1079,16 @@ const handleSaveApplication = async (
       }
     }
 
+    void fetchProfile();
     void fetchApplications();
   }, []);
   return (
     <div className="min-h-screen bg-[#f7f8fb] text-slate-900">
-      <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
+      <Sidebar
+        open={sidebarOpen}
+        onClose={() => setSidebarOpen(false)}
+        profile={profile}
+      />
       <div className="min-h-screen lg:pl-[248px]">
         <header className="sticky top-0 z-20 flex h-[76px] items-center justify-between border-b border-slate-200/80 bg-white/95 px-4 backdrop-blur sm:px-7 xl:px-10">
           <div className="flex items-center gap-3">
@@ -899,14 +1132,14 @@ const handleSaveApplication = async (
             <div className="hidden h-8 w-px bg-slate-200 sm:block" />
             <button className="flex items-center gap-2 rounded-xl p-1.5 hover:bg-slate-50">
               <span className="flex h-8 w-8 items-center justify-center rounded-full bg-violet-100 text-[11px] font-bold text-violet-700">
-                AC
+                {profile ? getInitials(profile.fullName) : "U"}
               </span>
               <span className="hidden text-left sm:block">
                 <span className="block text-xs font-semibold text-slate-800">
-                  Anurag
+                  {profile?.fullName || "User"}
                 </span>
                 <span className="block text-[10px] text-slate-400">
-                  Free plan
+                  {profile?.isPro ? "Pro plan" : "Free plan"}
                 </span>
               </span>
               <ChevronDown
@@ -925,7 +1158,8 @@ const handleSaveApplication = async (
                 Your search is moving
               </div>
               <h2 className="text-2xl font-bold tracking-tight text-slate-950 sm:text-[28px]">
-                Good morning, Anurag<span className="text-violet-600">.</span>
+                Good morning, {profile?.fullName?.split(" ")[0] || "there"}
+                <span className="text-violet-600">.</span>
               </h2>
               <p className="mt-1.5 text-sm text-slate-500">
                 Here’s what’s happening with your job search today.
@@ -957,7 +1191,6 @@ const handleSaveApplication = async (
               note="Across all companies"
               icon={BriefcaseBusiness}
               iconTone="bg-violet-50 text-violet-700"
-              trend="18%"
               direction="up"
             />
             <MetricCard
@@ -966,7 +1199,6 @@ const handleSaveApplication = async (
               note="Active interview process"
               icon={CalendarDays}
               iconTone="bg-sky-50 text-sky-700"
-              trend="12%"
               direction="up"
             />
             <MetricCard
@@ -1001,9 +1233,8 @@ const handleSaveApplication = async (
                 </h3>
 
                 <p className="mt-2 max-w-xl text-sm leading-6 text-slate-500">
-                  Add a job description and your existing resume. The planned AI
-                  workflow will identify relevant experience and help you
-                  prepare a resume aligned with the role.
+                  Upload your resume and job description to use AI-assisted resume
+                  analysis and compare your experience against the role.
                 </p>
 
                 <div className="mt-4 flex flex-wrap gap-2">
@@ -1031,8 +1262,7 @@ const handleSaveApplication = async (
                 </button>
 
                 <p className="max-w-xs text-center text-xs leading-5 text-slate-400 lg:text-left">
-                  AI generation will be enabled after the upload and retrieval
-                  pipeline is implemented.
+                  AI-assisted resume analysis is available for uploaded documents.
                 </p>
               </div>
             </div>
@@ -1075,34 +1305,44 @@ const handleSaveApplication = async (
                 </div>
               </div>
               <div className="mt-5 grid grid-cols-6 gap-3 border-b border-slate-100 pb-2 text-center text-[10px] text-slate-400">
-                <span>May</span>
-                <span>Jun</span>
-                <span>Jul</span>
-                <span>Aug</span>
-                <span>Sep</span>
-                <span>Oct</span>
+                {monthlyActivity.map((month) => (
+                  <span key={`${month.year}-${month.month}`}>
+                    {month.month}
+                  </span>
+                ))}
               </div>
               <div
                 className="grid h-[170px] grid-cols-6 gap-3 pt-4"
                 aria-label="Bar chart showing applications and interviews from May to October"
               >
-                {weeklyActivity.map((month) => (
+                {monthlyActivity.map((month) => (
                   <div
                     key={month.month}
                     className="flex h-full flex-col items-center justify-end"
                   >
                     <div className="flex h-full w-full items-end justify-center gap-1.5">
-                      <div
-                        title={`${month.applied} applications`}
-                        className="w-[30%] max-w-5 rounded-t-md bg-violet-500 transition hover:bg-violet-600"
-                        style={{ height: `${month.applied * 4.2}px` }}
-                      />
-                      <div
-                        title={`${month.interviews} interviews`}
-                        className="w-[30%] max-w-5 rounded-t-md bg-slate-200 transition hover:bg-slate-300"
-                        style={{ height: `${month.interviews * 4.2}px` }}
-                      />
-                    </div>
+  <div
+    title={`${month.applied} applications`}
+    className="w-[30%] max-w-5 rounded-t-md bg-violet-500 transition"
+    style={{
+      height: `${
+        (month.applied / maxMonthlyActivity) * 100
+      }%`,
+      minHeight: month.applied > 0 ? "3px" : "0",
+    }}
+  />
+
+  <div
+    title={`${month.interviews} applications currently in interview`}
+    className="w-[30%] max-w-5 rounded-t-md bg-slate-300 transition"
+    style={{
+      height: `${
+        (month.interviews / maxMonthlyActivity) * 100
+      }%`,
+      minHeight: month.interviews > 0 ? "3px" : "0",
+    }}
+  />
+</div>
                   </div>
                 ))}
               </div>
@@ -1142,8 +1382,7 @@ const handleSaveApplication = async (
                 <div
                   className="relative flex h-32 w-32 shrink-0 items-center justify-center rounded-full"
                   style={{
-                    background:
-                      "conic-gradient(#8b5cf6 0deg 180deg, #38bdf8 180deg 248deg, #34d399 248deg 274deg, #fb7185 274deg 300deg, #e2e8f0 300deg 360deg)",
+                    background: getPipelineGradient(statusCounts),
                   }}
                 >
                   <div className="flex h-[92px] w-[92px] flex-col items-center justify-center rounded-full bg-white">
@@ -1366,41 +1605,13 @@ const handleSaveApplication = async (
                   <CalendarDays size={15} />
                 </button>
               </div>
-              <div className="mt-5 space-y-3">
-                {events.map((event) => (
-                  <div
-                    key={`${event.day}-${event.title}`}
-                    className="flex gap-3 rounded-xl border border-slate-100 p-3 transition hover:border-slate-200 hover:bg-slate-50/60"
-                  >
-                    <div
-                      className={`flex h-[54px] w-[50px] shrink-0 flex-col items-center justify-center rounded-lg border ${event.tone}`}
-                    >
-                      <span className="text-lg font-bold leading-5">
-                        {event.day}
-                      </span>
-                      <span className="mt-0.5 text-[9px] font-bold tracking-wider">
-                        {event.month}
-                      </span>
-                    </div>
-                    <div className="min-w-0 flex-1 py-0.5">
-                      <p className="truncate text-xs font-semibold text-slate-900">
-                        {event.title}
-                      </p>
-                      <p className="mt-1 truncate text-[10px] text-slate-500">
-                        {event.company}
-                      </p>
-                      <p className="mt-2 flex items-center gap-1 text-[10px] font-medium text-slate-600">
-                        <Clock3 size={11} /> {event.time}
-                      </p>
-                    </div>
-                    <button
-                      aria-label={`Options for ${event.title}`}
-                      className="self-start rounded-md p-1 text-slate-400 hover:bg-slate-100"
-                    >
-                      <MoreHorizontal size={15} />
-                    </button>
-                  </div>
-                ))}
+              <div className="mt-5 rounded-xl border border-dashed border-slate-200 bg-slate-50 p-4 text-center">
+                <p className="text-sm font-medium text-slate-700">
+                  No upcoming interviews or events yet.
+                </p>
+                <p className="mt-1 text-[11px] leading-5 text-slate-500">
+                  Your calendar will populate once interview dates are saved to your account.
+                </p>
               </div>
               <button className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 py-2.5 text-xs font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50">
                 Open calendar <ArrowRight size={14} />
@@ -1414,8 +1625,8 @@ const handleSaveApplication = async (
               intentional.
             </p>
             <p className="flex items-center gap-1">
-              <span className="h-1.5 w-1.5 rounded-full bg-amber-400" /> Demo
-              dashboard · Data is not saved yet
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+              Application data synced from your account
             </p>
           </footer>
         </main>
@@ -1426,6 +1637,167 @@ const handleSaveApplication = async (
           onAdd={handleAddApplication}
         />
       )}
+      {editingApplication && (
+  <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/40 p-4">
+    <section
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="edit-application-title"
+      className="my-auto w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl"
+    >
+      <div className="mb-5 flex items-center justify-between">
+        <h2
+          id="edit-application-title"
+          className="text-xl font-bold text-slate-950"
+        >
+          Edit application
+        </h2>
+
+        <button
+          type="button"
+          onClick={() => setEditingApplication(null)}
+          aria-label="Close edit dialog"
+          className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
+        >
+          <X size={18} />
+        </button>
+      </div>
+
+      <form onSubmit={handleSaveApplication} className="space-y-4">
+        <label className="block">
+          <span className="mb-1.5 block text-xs font-semibold text-slate-700">
+            Company
+          </span>
+          <input
+            name="company"
+            defaultValue={editingApplication.company}
+            required
+            maxLength={150}
+            className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-violet-400"
+          />
+        </label>
+
+        <label className="block">
+          <span className="mb-1.5 block text-xs font-semibold text-slate-700">
+            Job title
+          </span>
+          <input
+            name="role"
+            defaultValue={editingApplication.role}
+            required
+            maxLength={150}
+            className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-violet-400"
+          />
+        </label>
+
+        <label className="block">
+          <span className="mb-1.5 block text-xs font-semibold text-slate-700">
+            Status
+          </span>
+          <select
+            name="status"
+            defaultValue={editingApplication.status}
+            className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm"
+          >
+            <option value="Applied">Applied</option>
+            <option value="Interview">Interview</option>
+            <option value="Offer">Offer</option>
+            <option value="Rejected">Rejected</option>
+          </select>
+        </label>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className="block">
+            <span className="mb-1.5 block text-xs font-semibold text-slate-700">
+              Application date
+            </span>
+            <input
+              name="applicationDate"
+              type="date"
+              defaultValue={getDateInputValue(editingApplication.applicationDateISO)}
+              required
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
+            />
+          </label>
+
+          <label className="block">
+            <span className="mb-1.5 block text-xs font-semibold text-slate-700">
+              Job type
+            </span>
+            <select
+              name="jobType"
+              defaultValue={editingApplication.type || "Other"}
+              className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm"
+            >
+              <option value="Full-time">Full-time</option>
+              <option value="Part-time">Part-time</option>
+              <option value="Internship">Internship</option>
+              <option value="Contract">Contract</option>
+              <option value="Other">Other</option>
+            </select>
+          </label>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className="block">
+            <span className="mb-1.5 block text-xs font-semibold text-slate-700">
+              Interview date
+            </span>
+            <input
+              name="interviewDate"
+              type="date"
+              defaultValue={getDateInputValue(editingApplication.interviewDateISO ?? null)}
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
+            />
+          </label>
+
+          <label className="block">
+            <span className="mb-1.5 block text-xs font-semibold text-slate-700">
+              Follow-up date
+            </span>
+            <input
+              name="followUpDate"
+              type="date"
+              defaultValue={getDateInputValue(editingApplication.followUpDateISO ?? null)}
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
+            />
+          </label>
+        </div>
+
+        <label className="block">
+          <span className="mb-1.5 block text-xs font-semibold text-slate-700">
+            Job description
+          </span>
+          <textarea
+            name="jobDescriptionText"
+            defaultValue={editingApplication.jobDescriptionText ?? ""}
+            maxLength={50000}
+            rows={4}
+            className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
+          />
+        </label>
+
+        <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
+          <button
+            type="button"
+            onClick={() => setEditingApplication(null)}
+            className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold"
+          >
+            Cancel
+          </button>
+
+          <button
+            type="submit"
+            disabled={savingApplication}
+            className="rounded-xl bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
+          >
+            {savingApplication ? "Saving..." : "Save changes"}
+          </button>
+        </div>
+      </form>
+    </section>
+  </div>
+)}
       <ToastContainer position="top-right" autoClose={3000} />
     </div>
   );
@@ -1445,7 +1817,7 @@ function MetricCard({
   note: string;
   icon: typeof BriefcaseBusiness;
   iconTone: string;
-  trend: string;
+  trend?: string;
   direction: "up" | "down";
 }) {
   return (
@@ -1468,16 +1840,18 @@ function MetricCard({
         <span className="text-[29px] font-bold leading-none tracking-tight text-slate-950">
           {value}
         </span>
-        <span
-          className={`inline-flex items-center gap-0.5 text-[10px] font-semibold ${direction === "up" ? "text-emerald-600" : "text-amber-600"}`}
-        >
-          {direction === "up" ? (
-            <ArrowUpRight size={12} />
-          ) : (
-            <ArrowDownRight size={12} />
-          )}
-          {trend}
-        </span>
+        {trend && (
+          <span
+            className={`inline-flex items-center gap-0.5 text-[10px] font-semibold ${direction === "up" ? "text-emerald-600" : "text-amber-600"}`}
+          >
+            {direction === "up" ? (
+              <ArrowUpRight size={12} />
+            ) : (
+              <ArrowDownRight size={12} />
+            )}
+            {trend}
+          </span>
+        )}
       </div>
       <p className="mt-2 text-[11px] text-slate-400">{note}</p>
     </article>

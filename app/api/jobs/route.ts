@@ -81,12 +81,52 @@ export async function POST(request: NextRequest) {
       "Rejected",
     ];
 
+    const allowedJobTypes = [
+      "Full-time",
+      "Part-time",
+      "Internship",
+      "Contract",
+      "Other",
+    ];
+
     const status =
       body.status === undefined ? "Applied" : body.status;
+
+    const applicationDateValue =
+      typeof body.applicationDate === "string"
+        ? body.applicationDate.trim()
+        : "";
+
+    const parseOptionalDate = (value: unknown) => {
+      if (typeof value !== "string") {
+        return null;
+      }
+
+      const trimmed = value.trim();
+
+      if (!trimmed) {
+        return null;
+      }
+
+      const date = new Date(trimmed);
+
+      if (Number.isNaN(date.getTime())) {
+        throw new Error("Invalid date value");
+      }
+
+      return date;
+    };
 
     if (!company || !role) {
       return NextResponse.json(
         { error: "Company and role are required" },
+        { status: 400 }
+      );
+    }
+
+    if (!applicationDateValue) {
+      return NextResponse.json(
+        { error: "Application date is required" },
         { status: 400 }
       );
     }
@@ -108,6 +148,33 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const applicationDate = new Date(applicationDateValue);
+
+    if (Number.isNaN(applicationDate.getTime())) {
+      return NextResponse.json(
+        { error: "Application date is invalid" },
+        { status: 400 }
+      );
+    }
+
+    const jobType =
+      typeof body.jobType === "string" && allowedJobTypes.includes(body.jobType)
+        ? body.jobType
+        : "Other";
+
+    let interviewDate: Date | null = null;
+    let followUpDate: Date | null = null;
+
+    try {
+      interviewDate = parseOptionalDate(body.interviewDate);
+      followUpDate = parseOptionalDate(body.followUpDate);
+    } catch {
+      return NextResponse.json(
+        { error: "Interview or follow-up date is invalid" },
+        { status: 400 }
+      );
+    }
+
     if (jobDescriptionText.length > 50000) {
       return NextResponse.json(
         { error: "Job description is too long" },
@@ -124,6 +191,10 @@ export async function POST(request: NextRequest) {
       company,
       role,
       status,
+      applicationDate,
+      interviewDate,
+      followUpDate,
+      jobType,
       jobDescriptionText,
     });
 

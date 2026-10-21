@@ -12,6 +12,7 @@ import {
   Clock3,
   FileText,
   Sparkles,
+  X,
 } from "lucide-react";
 
 type JobStatus = "Applied" | "Interview" | "Offer" | "Rejected";
@@ -29,11 +30,27 @@ type ApplicationDetails = {
   role: string;
   status: JobStatus;
   applicationDate: string;
+  interviewDate?: string | null;
+  followUpDate?: string | null;
+  jobType?: string | null;
   jobDescriptionText: string;
   resumeFile: DocumentMetadata | null;
   jobDescriptionFile: DocumentMetadata | null;
   createdAt: string;
   updatedAt: string;
+};
+
+type ResumeSuggestion = {
+  requirement: string;
+  resumeEvidence: string;
+  gap: string;
+  suggestion: string;
+  priority: "high" | "medium" | "low";
+};
+
+type ResumeAnalysis = {
+  overallAssessment: string;
+  suggestions: ResumeSuggestion[];
 };
 
 type ApplicationDetailsClientProps = {
@@ -169,6 +186,13 @@ export default function ApplicationDetailsClient({
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [editing, setEditing] = useState(false);
+  const [savingChanges, setSavingChanges] = useState(false);
+  const [editError, setEditError] = useState("");
+
+  const [analysis, setAnalysis] = useState<ResumeAnalysis | null>(null);
+  const [analyzing, setAnalyzing] = useState(false);
+  const [analysisError, setAnalysisError] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -353,6 +377,140 @@ export default function ApplicationDetailsClient({
     );
   }
 }
+
+async function handleResumeAnalysis() {
+  setAnalyzing(true);
+  setAnalysisError("");
+  setAnalysis(null);
+
+  try {
+    const token = localStorage.getItem("accessToken");
+
+    if (!token) {
+      throw new Error("Your session has expired. Please log in again.");
+    }
+
+    const response = await axios.post(
+      `/api/jobs/${applicationId}/analyze-resume`,
+      {},
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      },
+    );
+
+    const result = response.data?.analysis;
+
+    if (
+      !result ||
+      typeof result.overallAssessment !== "string" ||
+      !Array.isArray(result.suggestions)
+    ) {
+      throw new Error("The server returned an invalid analysis response.");
+    }
+
+    setAnalysis(result);
+  } catch (err: unknown) {
+    let message = "Unable to analyze your resume. Please try again.";
+
+    if (axios.isAxiosError(err)) {
+      message =
+        err.response?.data?.message ??
+        message;
+
+      if (err.response?.status === 401) {
+        message = "Your session has expired. Please log in again.";
+      }
+    } else if (err instanceof Error) {
+      message = err.message;
+    }
+
+    setAnalysisError(message);
+  } finally {
+    setAnalyzing(false);
+  }
+}
+  async function handleEditSave(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setEditError("");
+
+    if (!application) {
+      return;
+    }
+
+    const formData = new FormData(event.currentTarget);
+    const payload = {
+      company: String(formData.get("company") ?? "").trim(),
+      role: String(formData.get("role") ?? "").trim(),
+      status: String(formData.get("status") ?? application.status),
+      applicationDate: String(formData.get("applicationDate") ?? ""),
+      interviewDate: String(formData.get("interviewDate") ?? ""),
+      followUpDate: String(formData.get("followUpDate") ?? ""),
+      jobType: String(formData.get("jobType") ?? application.jobType ?? "Other"),
+      jobDescriptionText: String(
+        formData.get("jobDescriptionText") ?? application.jobDescriptionText ?? "",
+      ).trim(),
+    };
+
+    if (!payload.company || !payload.role || !payload.applicationDate) {
+      setEditError("Company, role, and application date are required.");
+      return;
+    }
+
+    setSavingChanges(true);
+
+    try {
+      const token = localStorage.getItem("accessToken");
+
+      if (!token) {
+        throw new Error("Your session has expired. Please log in again.");
+      }
+
+      const response = await axios.patch(
+        `/api/jobs/${applicationId}`,
+        payload,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        },
+      );
+
+      const updatedApplication = response.data.application;
+
+      setApplication((current) =>
+        current
+          ? {
+              ...current,
+              company: updatedApplication.company,
+              role: updatedApplication.role,
+              status: updatedApplication.status,
+              applicationDate: updatedApplication.applicationDate,
+              interviewDate: updatedApplication.interviewDate ?? null,
+              followUpDate: updatedApplication.followUpDate ?? null,
+              jobType: updatedApplication.jobType ?? "Other",
+              jobDescriptionText: updatedApplication.jobDescriptionText ?? "",
+              updatedAt: updatedApplication.updatedAt ?? current.updatedAt,
+            }
+          : current,
+      );
+      setEditing(false);
+    } catch (err: unknown) {
+      let message = "Could not update this application.";
+
+      if (axios.isAxiosError(err)) {
+        message = err.response?.data?.message ?? message;
+      } else if (err instanceof Error) {
+        message = err.message;
+      }
+
+      setEditError(message);
+    } finally {
+      setSavingChanges(false);
+    }
+  }
+
   return (
     <main className="min-h-screen bg-[#f7f8fb] text-slate-900">
       <div className="mx-auto max-w-6xl px-4 py-6 sm:px-7 sm:py-9">
@@ -389,14 +547,24 @@ export default function ApplicationDetailsClient({
               </div>
             </div>
 
-            <span
-              className={`inline-flex w-fit items-center rounded-full border px-3 py-1.5 text-xs font-semibold ${statusStyles[application.status]}`}
-            >
-              {application.status}
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={`inline-flex w-fit items-center rounded-full border px-3 py-1.5 text-xs font-semibold ${statusStyles[application.status]}`}
+              >
+                {application.status}
+              </span>
+
+              <button
+                type="button"
+                onClick={() => setEditing(true)}
+                className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+              >
+                Edit
+              </button>
+            </div>
           </div>
 
-          <div className="mt-7 grid gap-4 border-t border-slate-100 pt-5 sm:grid-cols-2">
+          <div className="mt-7 grid gap-4 border-t border-slate-100 pt-5 sm:grid-cols-2 xl:grid-cols-4">
             <div className="flex items-center gap-3">
               <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-slate-50 text-slate-500">
                 <CalendarDays size={17} />
@@ -413,16 +581,46 @@ export default function ApplicationDetailsClient({
             </div>
 
             <div className="flex items-center gap-3">
-              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-slate-50 text-slate-500">
+              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-violet-50 text-violet-600">
+                <CalendarDays size={17} />
+              </div>
+
+              <div>
+                <p className="text-xs text-slate-400">
+                  Interview date
+                </p>
+                <p className="mt-1 text-sm font-semibold text-slate-800">
+                  {formatDate(application.interviewDate ?? "")}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3">
+              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-amber-50 text-amber-600">
                 <Clock3 size={17} />
               </div>
 
               <div>
                 <p className="text-xs text-slate-400">
-                  Last updated
+                  Follow-up date
                 </p>
                 <p className="mt-1 text-sm font-semibold text-slate-800">
-                  {formatDate(application.updatedAt)}
+                  {formatDate(application.followUpDate ?? "")}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3">
+              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-slate-50 text-slate-500">
+                <BriefcaseBusiness size={17} />
+              </div>
+
+              <div>
+                <p className="text-xs text-slate-400">
+                  Job type
+                </p>
+                <p className="mt-1 text-sm font-semibold text-slate-800">
+                  {application.jobType || "Other"}
                 </p>
               </div>
             </div>
@@ -483,75 +681,423 @@ export default function ApplicationDetailsClient({
           )}
         </section>
 
-        {/* Future AI workspace */}
-        <section className="mt-6 overflow-hidden rounded-2xl border border-violet-200 bg-white">
-          <div className="border-b border-violet-100 bg-violet-50/60 p-5 sm:p-7">
-            <div className="flex items-center gap-3">
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-white text-violet-700 shadow-sm">
-                <Sparkles size={21} />
-              </div>
+        {/* Resume analysis workspace */}
+<section className="mt-6 overflow-hidden rounded-2xl border border-slate-200 bg-white">
+  <div className="border-b border-slate-100 p-5 sm:p-7">
+    <div className="flex items-start gap-4">
+      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-violet-50 text-violet-700">
+        <Sparkles size={21} />
+      </div>
 
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-violet-700">
-                  Future workspace
-                </p>
-                <h2 className="mt-1 text-lg font-bold text-slate-950">
-                  Resume analysis & tailoring
-                </h2>
-              </div>
-            </div>
+      <div className="min-w-0 flex-1">
+        <p className="text-xs font-semibold uppercase tracking-wider text-violet-700">
+          AI-powered insights
+        </p>
 
-            <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-600">
-              Analyze how your resume aligns with this job, identify
-              relevant skills, and prepare a tailored resume using your
-              actual experience.
-            </p>
-          </div>
+        <h2 className="mt-1 text-lg font-bold text-slate-950">
+          Resume analysis
+        </h2>
 
-          <div className="grid gap-3 p-5 sm:grid-cols-3 sm:p-6">
-            {[
-              {
-                number: "01",
-                title: "Resume–JD analysis",
-                description:
-                  "Compare your experience with the job requirements.",
-              },
-              {
-                number: "02",
-                title: "Skill gap analysis",
-                description:
-                  "Identify relevant skills and requirements to improve.",
-              },
-              {
-                number: "03",
-                title: "Tailored resume",
-                description:
-                  "Create and manage a separate resume version for this job.",
-              },
-            ].map((feature) => (
+        <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">
+          Compare your existing resume with this job description.
+          Discover missing evidence, relevant skills, and actionable
+          improvements based on your actual experience.
+        </p>
+      </div>
+    </div>
+
+    <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center">
+      <button
+        type="button"
+        onClick={() => void handleResumeAnalysis()}
+        disabled={
+          analyzing ||
+          !application.resumeFile ||
+          (!application.jobDescriptionFile &&
+            !application.jobDescriptionText?.trim())
+        }
+        className="inline-flex items-center justify-center gap-2 rounded-xl bg-violet-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        <Sparkles size={16} />
+
+        {analyzing
+          ? "Analyzing your resume..."
+          : analysis
+            ? "Analyze Again"
+            : "Analyze Resume"}
+      </button>
+
+      <p className="text-xs leading-5 text-slate-500">
+        Your original resume PDF will not be modified.
+      </p>
+    </div>
+
+    {!application.resumeFile && (
+      <p className="mt-3 text-sm text-amber-700">
+        Upload a resume PDF before starting the analysis.
+      </p>
+    )}
+
+    {application.resumeFile &&
+      !application.jobDescriptionFile &&
+      !application.jobDescriptionText?.trim() && (
+        <p className="mt-3 text-sm text-amber-700">
+          Add a job description PDF or job description text to continue.
+        </p>
+      )}
+  </div>
+
+  {/* Loading state */}
+  {analyzing && (
+    <div className="flex items-center gap-4 p-6">
+      <div className="h-8 w-8 shrink-0 animate-spin rounded-full border-2 border-slate-200 border-t-violet-600" />
+
+      <div>
+        <p className="text-sm font-semibold text-slate-800">
+          Analyzing resume against the job description
+        </p>
+
+        <p className="mt-1 text-xs leading-5 text-slate-500">
+          Extracting relevant information and generating improvement
+          suggestions. This may take a little time.
+        </p>
+      </div>
+    </div>
+  )}
+
+  {/* Error state */}
+  {analysisError && !analyzing && (
+    <div
+      role="alert"
+      className="m-5 flex items-start gap-3 rounded-xl border border-rose-200 bg-rose-50 p-4"
+    >
+      <AlertCircle
+        size={19}
+        className="mt-0.5 shrink-0 text-rose-600"
+      />
+
+      <div>
+        <p className="text-sm font-semibold text-rose-800">
+          Analysis failed
+        </p>
+
+        <p className="mt-1 text-sm leading-6 text-rose-700">
+          {analysisError}
+        </p>
+      </div>
+    </div>
+  )}
+
+  {/* Analysis results */}
+  {analysis && !analyzing && (
+    <div className="space-y-6 p-5 sm:p-7">
+      {/* Overall assessment */}
+      <section className="rounded-xl border border-violet-100 bg-violet-50/60 p-5">
+        <div className="flex items-center gap-2">
+          <CheckCircle2
+            size={19}
+            className="text-violet-700"
+          />
+
+          <h3 className="text-sm font-bold text-slate-950">
+            Overall assessment
+          </h3>
+        </div>
+
+        <p className="mt-3 text-sm leading-7 text-slate-700">
+          {analysis.overallAssessment}
+        </p>
+      </section>
+
+      {/* Suggestions heading */}
+      <div>
+        <h3 className="text-base font-bold text-slate-950">
+          Improvement suggestions
+        </h3>
+
+        <p className="mt-1 text-sm leading-6 text-slate-500">
+          Review each requirement and decide which improvements
+          accurately reflect your experience.
+        </p>
+      </div>
+
+      {analysis.suggestions.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-slate-200 p-6 text-center">
+          <p className="text-sm font-medium text-slate-700">
+            No suggestions were returned.
+          </p>
+
+          <p className="mt-1 text-xs text-slate-500">
+            Try analyzing again or check the quality of the uploaded
+            resume and job description.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {analysis.suggestions.map((item, index) => {
+            const priorityStyles = {
+              high: "border-rose-200 bg-rose-50 text-rose-700",
+              medium:
+                "border-amber-200 bg-amber-50 text-amber-700",
+              low: "border-emerald-200 bg-emerald-50 text-emerald-700",
+            };
+
+            const priority =
+              ["high", "medium", "low"].includes(item.priority)
+                ? item.priority
+                : "medium";
+
+            return (
               <article
-                key={feature.number}
-                className="rounded-xl border border-slate-100 p-4"
+                key={`${index}-${item.requirement}`}
+                className="rounded-xl border border-slate-200 p-5"
               >
-                <span className="text-xs font-bold text-violet-600">
-                  {feature.number}
-                </span>
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="flex items-start gap-3">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-xs font-bold text-slate-700">
+                      {String(index + 1).padStart(2, "0")}
+                    </span>
 
-                <h3 className="mt-3 text-sm font-bold text-slate-900">
-                  {feature.title}
-                </h3>
+                    <h4 className="pt-1 text-sm font-bold leading-6 text-slate-900">
+                      {item.requirement}
+                    </h4>
+                  </div>
 
-                <p className="mt-2 text-xs leading-5 text-slate-500">
-                  {feature.description}
-                </p>
+                  <span
+                    className={`w-fit shrink-0 rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide ${
+                      priorityStyles[priority]
+                    }`}
+                  >
+                    {priority} priority
+                  </span>
+                </div>
 
-                <span className="mt-4 inline-flex rounded-md bg-slate-50 px-2 py-1 text-[10px] font-semibold text-slate-500">
-                  Planned
-                </span>
+                <div className="mt-5 grid gap-4 sm:grid-cols-2">
+                  <div className="rounded-lg bg-slate-50 p-4">
+                    <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                      Resume evidence
+                    </p>
+
+                    <p className="mt-2 break-words text-sm leading-6 text-slate-700">
+                      {item.resumeEvidence}
+                    </p>
+                  </div>
+
+                  <div className="rounded-lg bg-amber-50/70 p-4">
+                    <p className="text-xs font-bold uppercase tracking-wide text-amber-700">
+                      Identified gap
+                    </p>
+
+                    <p className="mt-2 break-words text-sm leading-6 text-slate-700">
+                      {item.gap}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="mt-4 rounded-lg border border-violet-100 p-4">
+                  <p className="text-xs font-bold uppercase tracking-wide text-violet-700">
+                    Suggested improvement
+                  </p>
+
+                  <p className="mt-2 break-words text-sm leading-6 text-slate-700">
+                    {item.suggestion}
+                  </p>
+                </div>
               </article>
-            ))}
+            );
+          })}
+        </div>
+      )}
+
+      <p className="border-t border-slate-100 pt-4 text-xs leading-5 text-slate-400">
+        AI-generated suggestions may be inaccurate. Verify every
+        recommendation against your actual skills and experience.
+        This analysis does not modify your uploaded resume.
+      </p>
+    </div>
+  )}
+</section>
+
+        {editing && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/40 p-4">
+            <section
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="edit-application-details-title"
+              className="my-auto w-full max-w-2xl rounded-2xl bg-white p-6 shadow-2xl"
+            >
+              <div className="mb-5 flex items-center justify-between gap-4">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-[0.18em] text-violet-700">
+                    Update application
+                  </p>
+                  <h2
+                    id="edit-application-details-title"
+                    className="mt-1 text-xl font-bold text-slate-950"
+                  >
+                    Edit job details
+                  </h2>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditing(false);
+                    setEditError("");
+                  }}
+                  aria-label="Close edit dialog"
+                  className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <form onSubmit={handleEditSave} className="space-y-4">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <label className="block">
+                    <span className="mb-1.5 block text-xs font-semibold text-slate-700">
+                      Company
+                    </span>
+                    <input
+                      name="company"
+                      defaultValue={application.company}
+                      required
+                      maxLength={150}
+                      className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-violet-400"
+                    />
+                  </label>
+
+                  <label className="block">
+                    <span className="mb-1.5 block text-xs font-semibold text-slate-700">
+                      Role
+                    </span>
+                    <input
+                      name="role"
+                      defaultValue={application.role}
+                      required
+                      maxLength={150}
+                      className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-violet-400"
+                    />
+                  </label>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <label className="block">
+                    <span className="mb-1.5 block text-xs font-semibold text-slate-700">
+                      Status
+                    </span>
+                    <select
+                      name="status"
+                      defaultValue={application.status}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm"
+                    >
+                      <option value="Applied">Applied</option>
+                      <option value="Interview">Interview</option>
+                      <option value="Offer">Offer</option>
+                      <option value="Rejected">Rejected</option>
+                    </select>
+                  </label>
+
+                  <label className="block">
+                    <span className="mb-1.5 block text-xs font-semibold text-slate-700">
+                      Job type
+                    </span>
+                    <select
+                      name="jobType"
+                      defaultValue={application.jobType ?? "Other"}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm"
+                    >
+                      <option value="Full-time">Full-time</option>
+                      <option value="Part-time">Part-time</option>
+                      <option value="Internship">Internship</option>
+                      <option value="Contract">Contract</option>
+                      <option value="Other">Other</option>
+                    </select>
+                  </label>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <label className="block">
+                    <span className="mb-1.5 block text-xs font-semibold text-slate-700">
+                      Applied date
+                    </span>
+                    <input
+                      name="applicationDate"
+                      type="date"
+                      defaultValue={application.applicationDate ? new Date(application.applicationDate).toISOString().slice(0, 10) : ""}
+                      required
+                      className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
+                    />
+                  </label>
+
+                  <label className="block">
+                    <span className="mb-1.5 block text-xs font-semibold text-slate-700">
+                      Interview date
+                    </span>
+                    <input
+                      name="interviewDate"
+                      type="date"
+                      defaultValue={application.interviewDate ? new Date(application.interviewDate).toISOString().slice(0, 10) : ""}
+                      className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
+                    />
+                  </label>
+
+                  <label className="block">
+                    <span className="mb-1.5 block text-xs font-semibold text-slate-700">
+                      Follow-up date
+                    </span>
+                    <input
+                      name="followUpDate"
+                      type="date"
+                      defaultValue={application.followUpDate ? new Date(application.followUpDate).toISOString().slice(0, 10) : ""}
+                      className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
+                    />
+                  </label>
+                </div>
+
+                <label className="block">
+                  <span className="mb-1.5 block text-xs font-semibold text-slate-700">
+                    Job description notes
+                  </span>
+                  <textarea
+                    name="jobDescriptionText"
+                    defaultValue={application.jobDescriptionText ?? ""}
+                    rows={5}
+                    maxLength={50000}
+                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
+                  />
+                </label>
+
+                {editError && (
+                  <p role="alert" className="text-sm text-red-600">
+                    {editError}
+                  </p>
+                )}
+
+                <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditing(false);
+                      setEditError("");
+                    }}
+                    className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50"
+                  >
+                    Cancel
+                  </button>
+
+                  <button
+                    type="submit"
+                    disabled={savingChanges}
+                    className="rounded-xl bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {savingChanges ? "Saving..." : "Save changes"}
+                  </button>
+                </div>
+              </form>
+            </section>
           </div>
-        </section>
+        )}
 
         <footer className="py-7 text-center text-xs text-slate-400">
           NextCall Pro · One workspace for every job opportunity.

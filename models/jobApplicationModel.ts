@@ -1,4 +1,4 @@
-import mongoose, { Schema, model, models } from "mongoose";
+import { Schema, model, models } from "mongoose";
 
 const jobApplicationSchema = new Schema(
   {
@@ -34,6 +34,22 @@ const jobApplicationSchema = new Schema(
       default: Date.now,
     },
 
+    jobType: {
+    type: String,
+    enum: ["Full-time", "Part-time", "Internship", "Contract", "Other"],
+    default: "Other",
+    },
+
+    interviewDate: {
+      type: Date,
+      default: null,
+    },
+
+    followUpDate: {
+      type: Date,
+      default: null,
+    },
+
     resumeFile: {
       storagePath: { type: String, default: "" },
       originalName: { type: String, default: "" },
@@ -64,7 +80,22 @@ const jobApplicationSchema = new Schema(
       type: String,
       default: "",
     },
+        resumeAnalysisCache: {
+      cacheKey: {
+        type: String,
+        default: "",
+      },
+      result: {
+        type: Schema.Types.Mixed,
+        default: null,
+      },
+      generatedAt: {
+        type: Date,
+        default: null,
+      },
+    },
   },
+  
   {
     timestamps: true,
   },

@@ -97,6 +97,9 @@ export async function PATCH(
       "role",
       "status",
       "applicationDate",
+      "interviewDate",
+      "followUpDate",
+      "jobType",
       "jobDescriptionText",
     ]);
 
@@ -176,6 +179,72 @@ export async function PATCH(
       }
 
       updates.applicationDate = date;
+    }
+
+    if ("interviewDate" in body) {
+      if (body.interviewDate === "") {
+        updates.interviewDate = null;
+      } else if (typeof body.interviewDate === "string") {
+        const date = new Date(body.interviewDate);
+
+        if (Number.isNaN(date.getTime())) {
+          return NextResponse.json(
+            { message: "Invalid interview date." },
+            { status: 400 }
+          );
+        }
+
+        updates.interviewDate = date;
+      } else {
+        return NextResponse.json(
+          { message: "Interview date must be a date string or empty." },
+          { status: 400 }
+        );
+      }
+    }
+
+    if ("followUpDate" in body) {
+      if (body.followUpDate === "") {
+        updates.followUpDate = null;
+      } else if (typeof body.followUpDate === "string") {
+        const date = new Date(body.followUpDate);
+
+        if (Number.isNaN(date.getTime())) {
+          return NextResponse.json(
+            { message: "Invalid follow-up date." },
+            { status: 400 }
+          );
+        }
+
+        updates.followUpDate = date;
+      } else {
+        return NextResponse.json(
+          { message: "Follow-up date must be a date string or empty." },
+          { status: 400 }
+        );
+      }
+    }
+
+    if ("jobType" in body) {
+      const allowedJobTypes = [
+        "Full-time",
+        "Part-time",
+        "Internship",
+        "Contract",
+        "Other",
+      ];
+
+      if (
+        typeof body.jobType !== "string" ||
+        !allowedJobTypes.includes(body.jobType)
+      ) {
+        return NextResponse.json(
+          { message: "Invalid job type." },
+          { status: 400 }
+        );
+      }
+
+      updates.jobType = body.jobType;
     }
 
     if ("jobDescriptionText" in body) {
@@ -322,6 +391,9 @@ export async function GET(
         role: application.role,
         status: application.status,
         applicationDate: application.applicationDate,
+        interviewDate: application.interviewDate ?? null,
+        followUpDate: application.followUpDate ?? null,
+        jobType: application.jobType ?? "Other",
         jobDescriptionText: application.jobDescriptionText ?? "",
         resumeFile: application.resumeFile
           ? {
